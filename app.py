@@ -190,13 +190,12 @@ def page(name):
 
 @app.get('/')
 def index():
-    return page('landing.html')
+    return page('home.html')
 
 
-# The previous site hub (links to the other JW Studio sites) moved here from '/'.
 @app.get('/hub')
 def hub():
-    return page('home.html')
+    return redirect('/', code=302)
 
 
 class ShareNotFound(Exception):
