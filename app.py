@@ -1,4 +1,4 @@
-"""Google Drive board: Flask WSGI application for Vercel and local development."""
+"""Google Drive file sharing: Flask WSGI application for Vercel and local development."""
 import base64
 import hashlib
 import hmac
@@ -174,7 +174,6 @@ def can_open(item):
 app = Flask(__name__, static_folder=None)
 app.json.ensure_ascii = False
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
-# Board and DB-backed admin are retired. Keep startup independent of PostgreSQL.
 
 
 @app.after_request
