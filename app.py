@@ -30,7 +30,7 @@ def load_config():
             name, value = name.strip(), value.strip()
             if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
                 value = value[1:-1]
-            if name in ('GOOGLE_API_KEY', 'DRIVE_FOLDER_URL', 'DRIVE_FOLDER_ID', 'PORT'):
+            if name in ('GOOGLE_API_KEY', 'DRIVE_FOLDER_URL', 'DRIVE_FOLDER_ID', 'SHARE_FOLDER_URL', 'PORT'):
                 os.environ.setdefault(name, value)
 
 def parse_folder_url(value):
@@ -67,6 +67,13 @@ else:
     if KEY and not ROOT:
         raise ValueError('DRIVE_FOLDER_URL 환경변수에 공유 폴더 주소를 설정하세요.')
     ROOT = ROOT or 'demo-root'
+# Folder whose direct subfolders are published at /<folder name>.
+# Defaults to DRIVE_FOLDER_URL; set SHARE_FOLDER_URL to publish from a different Drive folder.
+if os.getenv('SHARE_FOLDER_URL', '').strip():
+    SHARE_ROOT, SHARE_RESOURCE_KEY = parse_folder_url(os.getenv('SHARE_FOLDER_URL'))
+else:
+    SHARE_ROOT, SHARE_RESOURCE_KEY = ROOT, ROOT_RESOURCE_KEY
+RESOURCE_KEYS = [(ROOT, ROOT_RESOURCE_KEY), (SHARE_ROOT, SHARE_RESOURCE_KEY)]
 LIVE = bool(KEY)
 FOLDER = 'application/vnd.google-apps.folder'
 DEMO = [
@@ -81,7 +88,7 @@ DRIVE_CACHE = DriveCache()
 
 def api(path, params):
     # Only cache library browsing/search; permission and download checks stay fresh.
-    if has_request_context() and request.endpoint in ('files', 'search'):
+    if has_request_context() and request.endpoint in ('files', 'search', 'share_files'):
         cache_key = (ROOT, ROOT_RESOURCE_KEY, KEY, path, tuple(sorted(params.items())))
         return DRIVE_CACHE.fetch(cache_key, lambda: fetch_api(path, params),
                                  fresh=request.args.get('fresh') == '1')
@@ -91,8 +98,9 @@ def api(path, params):
 def fetch_api(path, params):
     params = dict(params, key=KEY)
     headers = {}
-    if ROOT_RESOURCE_KEY:
-        headers['X-Goog-Drive-Resource-Keys'] = ROOT + '/' + ROOT_RESOURCE_KEY
+    keys = sorted({root + '/' + key for root, key in RESOURCE_KEYS if key})
+    if keys:
+        headers['X-Goog-Drive-Resource-Keys'] = ','.join(keys)
     with urlopen(Request('https://www.googleapis.com/drive/v3/' + path + '?' + urlencode(params), headers=headers), timeout=10) as response:
         return json.load(response)
 
@@ -127,15 +135,16 @@ def fetch_children(fid):
         params['pageToken'] = result['nextPageToken']
 
 
-def within_root(fid, path=''):
+def within_root(fid, path='', root=None, root_name='자료실'):
     # Verify each edge using the parent's actual listing, not files.get.parents.
-    ids = path.split('/') if path else [ROOT]
-    if (len(ids) > 100 or ids[0] != ROOT or ids[-1] != fid
+    root = root or ROOT
+    ids = path.split('/') if path else [root]
+    if (len(ids) > 100 or ids[0] != root or ids[-1] != fid
             or len(set(ids)) != len(ids)
             or any(not re.fullmatch(r'[\w-]{1,200}', x) for x in ids)):
         raise ValueError('폴더 경로가 올바르지 않습니다. 자료실 첫 화면에서 다시 열어 주세요.')
-    trail = [dict(id=ROOT, name='자료실', path=ROOT)]
-    current = dict(id=ROOT, name='자료실', mimeType=FOLDER)
+    trail = [dict(id=root, name=root_name, path=root)]
+    current = dict(id=root, name=root_name, mimeType=FOLDER)
     for index, child_id in enumerate(ids[1:], start=1):
         if current['mimeType'] != FOLDER:
             raise ValueError('폴더가 아닙니다.')
@@ -175,9 +184,56 @@ def response_headers(response):
     return response
 
 
+def page(name):
+    return Response(Path(__file__).with_name(name).read_bytes(), mimetype='text/html')
+
+
 @app.get('/')
 def index():
-    return Response(Path(__file__).with_name('home.html').read_bytes(), mimetype='text/html')
+    return page('landing.html')
+
+
+# The previous site hub (links to the other JW Studio sites) moved here from '/'.
+@app.get('/hub')
+def hub():
+    return page('home.html')
+
+
+class ShareNotFound(Exception):
+    pass
+
+
+def share_folder(slug):
+    """The direct subfolder of SHARE_ROOT whose name is the address, e.g. /shi1."""
+    if not isinstance(slug, str) or not 1 <= len(slug) <= 100:
+        raise ShareNotFound()
+    wanted = slug.casefold()
+    for item in list_children(SHARE_ROOT):
+        if item['mimeType'] == FOLDER and item['name'].casefold() == wanted:
+            return item
+    raise ShareNotFound()
+
+
+@app.get('/api/share/<slug>/files')
+def share_files(slug):
+    folder = share_folder(slug)
+    path = request.args.get('path') or folder['id']
+    trail, current = within_root(path.split('/')[-1], path, root=folder['id'], root_name=folder['name'])
+    if current['mimeType'] != FOLDER:
+        raise ValueError('폴더가 아닙니다.')
+    items = list_children(current['id'])
+    for item in items:
+        item['path'] = trail[-1]['path'] + '/' + item['id']
+        item['downloadFormat'] = EXPORTS.get(item['mimeType'], ('', '', ''))[1]
+    return jsonify(files=items, breadcrumbs=trail)
+
+
+@app.get('/api/share/<slug>/download')
+def share_download(slug):
+    folder = share_folder(slug)
+    fid = request.args.get('id', '')
+    within_root(fid, request.args.get('path', ''), root=folder['id'], root_name=folder['name'])
+    return download_redirect(fid)
 
 
 # Keep the original Drive library available without listing it on the home page.
@@ -283,9 +339,11 @@ def search():
 
 # Vercel serves public/ directly; these routes also support local Flask preview.
 @app.get('/<asset>')
+@app.get('/<asset>/')
 def brand_asset(asset):
     if asset not in ('jw-studio-logo.png', 'jw-studio-symbol.png', 'favicon-32x32.png', 'fflate.min.js', 'fflate-LICENSE.txt', 'shell.css', 'shell.js'):
-        return jsonify(error='페이지를 찾을 수 없습니다.'), 404
+        # Any other single-segment address is a share page; the page asks the API whether it exists.
+        return page('share.html')
     return send_from_directory(Path(__file__).with_name('public'), asset)
 
 
@@ -425,6 +483,10 @@ def open_file():
 def download():
     fid = request.args.get('id', '')
     within_root(fid, request.args.get('path', ''))
+    return download_redirect(fid)
+
+
+def download_redirect(fid):
     item = metadata(fid)
     if item['mimeType'] == FOLDER:
         raise ValueError('폴더를 선택하고 선택 다운로드를 사용하세요.')
@@ -443,6 +505,11 @@ def download():
     else:
         target = item.get('webContentLink') or ('https://drive.google.com/uc?' + urlencode({'export': 'download', 'id': fid}))
     return redirect(target, code=302)
+
+
+@app.errorhandler(ShareNotFound)
+def share_not_found(error):
+    return jsonify(error='존재하지 않는 주소입니다.'), 404
 
 
 @app.errorhandler(ValueError)

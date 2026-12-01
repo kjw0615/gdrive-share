@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>파일 공유 · JW Studio</title><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('jw-theme')||'dark'}catch{document.documentElement.dataset.theme='dark'}</script>
+<style>
+:root{--green:#3ecf8e;--green-deep:#24b47e;--ink:#171717;--muted:#707070;--line:#dfdfdf;--soft:#fafafa;--bg:#fff}
+html[data-theme=dark]{color-scheme:dark;--ink:#ededed;--muted:#a3a3a3;--line:#383838;--soft:#252525;--bg:#1c1c1c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,'Segoe UI','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{width:min(100% - 32px,860px);margin:0 auto;padding:32px 0 64px}
+a{color:inherit;text-decoration:none}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:32px}
+.top img{width:130px;height:auto;display:block}html[data-theme=dark] .top img{filter:brightness(0) invert(1)}
+h1{font-size:clamp(24px,4vw,34px);font-weight:500;letter-spacing:-.03em;margin:0 0 20px;overflow-wrap:anywhere}
+nav{display:flex;flex-wrap:wrap;gap:2px;align-items:center;margin-bottom:14px;font-size:14px;color:var(--muted)}
+nav button{background:transparent;border:0;color:var(--muted);font:inherit;padding:6px;border-radius:4px;cursor:pointer}
+nav button:hover{background:var(--soft);color:var(--ink)}nav button:last-child{color:var(--ink);font-weight:500}
+input{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);font:inherit;font-size:14px;padding:12px 14px;margin-bottom:14px}
+input:focus{outline:0;border-color:var(--green-deep)}
+ul{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+li{display:flex;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--line)}li:first-child{border-top:0}
+li.folder{cursor:pointer}li.folder:hover{background:var(--soft)}
+.name{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:500}
+.size{color:var(--muted);font-size:13px;white-space:nowrap}
+.dl{border:1px solid #b7e9d0;background:var(--green);color:#171717;border-radius:6px;padding:8px 14px;font-size:13px;font-weight:500;white-space:nowrap}
+html[data-theme=dark] .dl{border-color:#316d4f}
+.msg{justify-content:center;color:var(--muted);padding:40px 16px;text-align:center}
+@media(max-width:520px){li{flex-wrap:wrap}.size{order:3;width:100%}}
+</style>
+<main>
+<div class="top"><a href="/"><img src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756"></a></div>
+<h1 id="title"></h1>
+<nav id="crumbs" aria-label="폴더 경로"></nav>
+<input id="q" type="search" placeholder="현재 폴더에서 검색" aria-label="현재 폴더에서 검색" hidden>
+<ul id="list"></ul>
+</main>
+<script>
+const slug=decodeURIComponent(location.pathname.split('/').filter(Boolean)[0]||'');
+const api='/api/share/'+encodeURIComponent(slug);
+const $=id=>document.getElementById(id);
+let items=[],crumbs=[],seq=0;
+document.title=slug+' · 파일 공유';$('title').textContent='📁 '+slug;
+const fmt=n=>{n=Number(n);if(!n&&n!==0)return'';const u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<3){n/=1024;i++}return(i?n.toFixed(1):n)+' '+u[i]};
+const msg=t=>{$('list').replaceChildren();const li=document.createElement('li');li.className='msg';li.textContent=t;$('list').append(li)};
+const go=path=>{location.hash=path&&crumbs.length&&path!==crumbs[0].path?encodeURIComponent(path):''};
+function render(){
+  $('crumbs').replaceChildren();
+  crumbs.forEach((c,i)=>{if(i)$('crumbs').append('›');const b=document.createElement('button');b.type='button';b.textContent=c.name;b.onclick=()=>go(c.path);$('crumbs').append(b)});
+  const k=$('q').value.trim().toLowerCase();
+  const rows=items.filter(f=>f.name.toLowerCase().includes(k));
+  if(!rows.length)return msg(k?'검색 결과가 없습니다.':'비어 있는 폴더입니다.');
+  $('list').replaceChildren();
+  for(const f of rows){
+    const li=document.createElement('li'),n=document.createElement('span');n.className='name';
+    if(f.mimeType==='application/vnd.google-apps.folder'){
+      li.className='folder';n.textContent='📂 '+f.name;li.append(n);li.onclick=()=>go(f.path);
+    }else{
+      n.textContent=f.name;const s=document.createElement('span');s.className='size';s.textContent=fmt(f.size)||(f.downloadFormat?f.downloadFormat.toUpperCase():'');
+      const a=document.createElement('a');a.className='dl';a.textContent='다운로드';a.href=api+'/download?id='+encodeURIComponent(f.id)+'&path='+encodeURIComponent(f.path);
+      li.append(n,s,a);
+    }
+    $('list').append(li);
+  }
+}
+async function load(){
+  const my=++seq;let path='';
+  try{path=decodeURIComponent(location.hash.slice(1))}catch{}
+  msg('불러오는 중…');$('q').value='';
+  try{
+    const r=await fetch(api+'/files?path='+encodeURIComponent(path));
+    const d=await r.json().catch(()=>({}));
+    if(my!==seq)return;
+    if(r.status===404&&!path){$('q').hidden=true;$('crumbs').replaceChildren();return msg('존재하지 않는 주소입니다.')}
+    if(!r.ok)return msg(d.error||'목록을 불러오지 못했습니다.');
+    items=d.files;crumbs=d.breadcrumbs;$('q').hidden=false;render();
+  }catch{if(my===seq)msg('목록을 불러오지 못했습니다.')}
+}
+$('q').addEventListener('input',render);
+addEventListener('hashchange',load);
+load();
+</script>
+</html>

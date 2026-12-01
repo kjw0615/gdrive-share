@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JW Studio · 파일 공유</title><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('jw-theme')||'dark'}catch{document.documentElement.dataset.theme='dark'}</script>
+<style>
+:root{--green:#3ecf8e;--green-deep:#24b47e;--ink:#171717;--muted:#707070;--line:#dfdfdf;--soft:#fafafa;--bg:#fff}
+html[data-theme=dark]{color-scheme:dark;--ink:#ededed;--muted:#a3a3a3;--line:#383838;--soft:#252525;--bg:#1c1c1c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,'Segoe UI','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{width:min(100% - 32px,640px);margin:0 auto;min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding:48px 0}
+img{display:block;width:150px;height:auto;margin-bottom:40px}html[data-theme=dark] img{filter:brightness(0) invert(1)}
+.label{font-size:12px;letter-spacing:.12em;color:var(--muted);font-weight:500}
+h1{font-size:clamp(30px,5vw,44px);font-weight:500;line-height:1.2;letter-spacing:-.03em;margin:14px 0}
+p{color:var(--muted);margin:0 0 28px;word-break:keep-all}
+form{display:flex;gap:8px}
+.addr{flex:1;min-width:0;display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--soft);padding:0 12px}
+.addr span{color:var(--muted);font-size:14px;white-space:nowrap}
+input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;padding:14px 4px;outline:0}
+button{border:1px solid var(--green-deep);background:var(--green);color:#171717;border-radius:8px;padding:0 20px;font:inherit;font-weight:500;cursor:pointer}
+.addr:focus-within{border-color:var(--green-deep)}button:focus-visible{outline:2px solid var(--green-deep);outline-offset:3px}
+small{display:block;margin-top:16px;color:var(--muted);font-size:13px}
+</style>
+<main>
+<img src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756">
+<span class="label">FILE SHARE</span>
+<h1>받으실 폴더 주소를 입력하세요.</h1>
+<p>전달받은 주소로 바로 접속하거나, 아래에 폴더 이름을 입력해 이동할 수 있습니다.</p>
+<form id="go"><label class="addr"><span id="host"></span><input id="name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="폴더이름" aria-label="폴더 이름" required></label><button type="submit">이동</button></form>
+<small>주소를 모르는 폴더는 목록에 나타나지 않습니다.</small>
+</main>
+<script>
+document.getElementById('host').textContent=location.host+'/';
+document.getElementById('go').onsubmit=e=>{e.preventDefault();const v=document.getElementById('name').value.trim().replace(/^\/+|\/+$/g,'');if(v)location.href='/'+encodeURIComponent(v)};
+</script>
+</html>
