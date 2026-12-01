@@ -110,7 +110,7 @@ function render(){
   const actions=document.createElement('td'),group=document.createElement('div');group.className='actions';actions.className='file-actions';
   if(f.mimeType!==folderType&&f.capabilities?.canDownload===false){const disabled=document.createElement('button');disabled.className='action';disabled.textContent='다운로드 제한';disabled.disabled=true;group.append(disabled)}
   else if(isFolder){const download=button('다운로드',()=>downloadZip([f]));download.className='action action-download';group.append(download)}
-  else {const a=Number(f.size||0)>256*1024*1024?actionLink('다운로드','/download',f):button('다운로드',()=>downloadSingle(f));a.className='action action-download';if(Number(f.size||0)>256*1024*1024)a.title='대용량 파일은 Google Drive에서 직접 다운로드합니다.';if(f.downloadFormat)a.title=f.downloadFormat.toUpperCase()+' 파일로 다운로드';group.append(a)}
+  else {const a=Number(f.size||0)>256*1024*1024?actionLink('다운로드','/download',f):button('다운로드',()=>downloadSingle(f));a.className='action action-download';if(Number(f.size||0)>256*1024*1024)a.title='대용량 파일은 브라우저 다운로드로 진행합니다.';if(f.downloadFormat)a.title=f.downloadFormat.toUpperCase()+' 파일로 다운로드';group.append(a)}
   if(!isFolder&&f.canOpen){const open=actionLink('바로열기','/open',f);open.target='_blank';open.rel='noopener';group.append(open)}
   actions.append(group);tr.append(actions);$('rows').append(tr);
  }
@@ -139,7 +139,7 @@ async function downloadSingle(file){
  if(zipBusy)return;zipBusy=true;zipController=new AbortController();const signal=zipController.signal;updateSelection();$('cancel-download').hidden=false;$('cancel-download').disabled=false;zipProgress('파일 확인 중…',null);
  try{
   const manifest=await (await archiveRequest('/api/archive/manifest',{items:[{path:file.path}]},signal)).json();checkCancelled(signal);
-  const entry=manifest.entries.find(e=>!e.directory);if(!entry)throw Error('파일을 찾을 수 없습니다.');const expected=Number(entry.size||0);if(expected>256*1024*1024)throw Error('진행률 다운로드는 256MB까지 지원합니다. 원본 Google Drive에서 다운로드해 주세요.');
+  const entry=manifest.entries.find(e=>!e.directory);if(!entry)throw Error('파일을 찾을 수 없습니다.');const expected=Number(entry.size||0);if(expected>256*1024*1024)throw Error('진행률 다운로드는 256MB까지 지원합니다. 일반 다운로드를 사용해 주세요.');
   const response=await archiveRequest('/api/archive/file',{token:entry.token},signal),reader=response.body.getReader(),chunks=[];let length=0;
   try{while(true){checkCancelled(signal);const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>256*1024*1024)throw Error('진행률 다운로드는 256MB까지 지원합니다.');chunks.push(value);zipProgress(file.name+' · 수신 '+size(length)+(expected?' / '+size(expected):''),expected?Math.min(100,length/expected*100):null)}}catch(error){await reader.cancel().catch(()=>{});throw error}
   const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length}checkCancelled(signal);saveDownload(bytes,entry.name);zipProgress('파일 수신 완료 · 브라우저 다운로드를 시작했습니다.',100);
