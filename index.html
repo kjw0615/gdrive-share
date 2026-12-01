@@ -29,7 +29,7 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--soft);borde
 
 .skeleton-bar{height:12px;border-radius:5px;background:var(--line);width:70%;animation:loading-pulse 1.4s ease-in-out infinite}.skeleton-icon{width:24px;height:29px;border-radius:5px;background:var(--line);flex-shrink:0}.loading-row{pointer-events:none}.loading-row .file-name{min-height:38px}.loading-row td:nth-child(2) .skeleton-bar{width:45%}.loading-row td:nth-child(3) .skeleton-bar{width:100px;height:32px}#status.is-loading{display:flex;align-items:center;gap:10px}#status.is-loading:before{content:"";width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--green);border-radius:50%;animation:loading-spin .8s linear infinite;flex-shrink:0}@keyframes loading-pulse{50%{opacity:.35}}@keyframes loading-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.skeleton-bar,#status.is-loading:before{animation:none}}
 
-#upload-btn[hidden]{display:none}
+#upload-btn[hidden],#mkdir-btn[hidden]{display:none}
 .footer .footer-inner{justify-content:flex-end;align-items:flex-end}.footer .footer-name{margin-left:auto}
 </style>
 <aside id="sidebar" class="sidebar" aria-label="사이트 탐색"><button id="sidebar-close" class="action sidebar-close" type="button" aria-label="메뉴 닫기">닫기</button><a class="sidebar-brand" href="/"><img class="sidebar-logo" src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756"></a><span class="nav-caption">WORKSPACE</span><nav><a href="/" data-page="library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>자료실</a></nav><div class="sidebar-bottom"><p class="sidebar-copyright">모든 자료의 <strong>저작권은 각 원저작자 및 권리자에게 있습니다.</strong></p></div></aside><button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="메뉴 닫기" hidden></button><div class="app-layout"><main>
@@ -38,7 +38,7 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--soft);borde
 <div id="notice" class="notice" hidden>예시 자료가 표시되고 있습니다.</div>
 <section id="library-panel" class="panel" aria-label="공유 파일 목록">
 <div class="toolbar"><nav id="crumbs" aria-label="폴더 경로"></nav><div class="search-tools"><div class="search-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="search" type="search" placeholder="하위 폴더까지 검색" aria-label="현재 및 하위 폴더에서 파일명 검색"></div><label class="type-filter-label"><span class="sr-only">파일 유형</span><select id="type-filter"><option value="all">전체</option><option value="folder">폴더</option><option value="document">문서</option><option value="sheet">시트</option><option value="slide">슬라이드</option><option value="pdf">PDF</option><option value="image">이미지</option><option value="archive">압축파일</option><option value="media">오디오 / 동영상</option><option value="other">기타</option></select></label><button id="refresh-files" class="action" type="button" aria-label="현재 폴더의 최신 자료 불러오기">새로고침</button></div></div>
-<div class="selection-bar"><label class="select-all"><input id="select-all" type="checkbox"> 전체 선택</label><span id="selected-count" role="status">0개 선택</span><button id="clear-selection" class="action" type="button">선택 해제</button><button id="download-selected" class="action action-download" type="button" disabled>선택 다운로드</button><button id="upload-btn" class="action" type="button" hidden>업로드</button><input id="upload-input" type="file" multiple hidden><div class="view-switch" role="group" aria-label="보기 방식"><button id="view-list" type="button" class="action" aria-pressed="true">목록</button><button id="view-card" type="button" class="action" aria-pressed="false">카드</button></div><span id="selection-summary"></span><div class="download-progress" id="download-progress" hidden><progress id="zip-progress" max="100" value="0" aria-label="ZIP 다운로드 진행률"></progress><span id="zip-status" role="status" aria-live="polite"></span><button id="cancel-download" class="action" type="button" hidden>취소</button></div></div><div class="scroll"><table><thead><tr><th id="name-column" scope="col" aria-sort="ascending"><button id="sort-name" class="column-sort" type="button">파일 / 폴더명<span id="name-order" aria-hidden="true"> ↑</span></button></th><th id="size-column" scope="col" aria-sort="none"><button id="sort-size" class="column-sort" type="button">크기<span id="size-order" aria-hidden="true"></span></button></th><th scope="col">열기 / 다운로드</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="selection-bar"><label class="select-all"><input id="select-all" type="checkbox"> 전체 선택</label><span id="selected-count" role="status">0개 선택</span><button id="clear-selection" class="action" type="button">선택 해제</button><button id="download-selected" class="action action-download" type="button" disabled>선택 다운로드</button><button id="upload-btn" class="action" type="button" hidden>업로드</button><button id="mkdir-btn" class="action" type="button" hidden>새 폴더</button><input id="upload-input" type="file" multiple hidden><div class="view-switch" role="group" aria-label="보기 방식"><button id="view-list" type="button" class="action" aria-pressed="true">목록</button><button id="view-card" type="button" class="action" aria-pressed="false">카드</button></div><span id="selection-summary"></span><div class="download-progress" id="download-progress" hidden><progress id="zip-progress" max="100" value="0" aria-label="ZIP 다운로드 진행률"></progress><span id="zip-status" role="status" aria-live="polite"></span><button id="cancel-download" class="action" type="button" hidden>취소</button></div></div><div class="scroll"><table><thead><tr><th id="name-column" scope="col" aria-sort="ascending"><button id="sort-name" class="column-sort" type="button">파일 / 폴더명<span id="name-order" aria-hidden="true"> ↑</span></button></th><th id="size-column" scope="col" aria-sort="none"><button id="sort-size" class="column-sort" type="button">크기<span id="size-order" aria-hidden="true"></span></button></th><th scope="col">열기 / 다운로드</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="status" role="status" aria-live="polite"></div></section>
 <footer class="footer"><div class="footer-inner"><span class="footer-name"><img class="footer-symbol" src="/jw-studio-symbol.png" alt="" width="1254" height="1254"> © JW Studio</span></div></footer>
 </main></div>
@@ -206,12 +206,12 @@ let initialPath=typeof history.state?.jwFolder==='string'?history.state.jwFolder
 if(location.hash){try{initialPath=decodeURIComponent(location.hash.slice(1))}catch{initialPath=''}}
 
 const MAX_UPLOAD=4*1024*1024;
-function askPassword(error){
+function askPassword(error,heading,kind){
  return new Promise(resolve=>{
   const dialog=document.createElement('dialog'),form=document.createElement('form'),title=document.createElement('p'),input=document.createElement('input'),note=document.createElement('p'),row=document.createElement('div'),cancel=document.createElement('button'),ok=document.createElement('button');
   dialog.style.cssText='border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--ink);padding:22px;width:min(92vw,340px)';
-  form.method='dialog';title.textContent='비밀번호를 입력하세요.';title.style.cssText='margin:0 0 12px;font-weight:500';
-  input.type='password';input.autocomplete='current-password';input.required=true;input.setAttribute('aria-label','비밀번호');input.style.cssText='width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:rgba(127,127,127,.14);color:var(--ink);font:inherit;padding:11px 12px';
+  form.method='dialog';title.textContent=heading||'비밀번호를 입력하세요.';title.style.cssText='margin:0 0 12px;font-weight:500';
+  input.type=kind||'password';input.autocomplete=kind?'off':'current-password';input.required=true;input.setAttribute('aria-label',heading||'비밀번호');input.style.cssText='width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:rgba(127,127,127,.14);color:var(--ink);font:inherit;padding:11px 12px';
   note.textContent=error||'';note.style.cssText='margin:8px 0 0;min-height:20px;font-size:13px;color:#d33';note.setAttribute('role','alert');
   row.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:10px';
   cancel.type='button';cancel.className='action';cancel.textContent='취소';ok.type='submit';ok.className='action action-download';ok.textContent='확인';
@@ -226,7 +226,7 @@ function askPassword(error){
 }
 async function ensureAuth(){
  const state=await (await fetch('/api/auth')).json().catch(()=>({}));
- $('upload-btn').hidden=!state.upload;
+ $('upload-btn').hidden=$('mkdir-btn').hidden=!state.upload;
  if(state.ok)return true;
  if(state.configured===false){alert('서버에 비밀번호가 설정되지 않아 자료실을 열 수 없습니다.');location.href='/';return false}
  let error='';
@@ -235,7 +235,7 @@ async function ensureAuth(){
   if(password===null){location.href='/';return false}
   const r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});
   const d=await r.json().catch(()=>({}));
-  if(d.ok){$('upload-btn').hidden=!d.upload;return true}
+  if(d.ok){$('upload-btn').hidden=$('mkdir-btn').hidden=!d.upload;return true}
   if(r.status===429){alert(d.error);location.href='/';return false}
   error=d.error||'비밀번호가 올바르지 않습니다.';
  }
@@ -243,6 +243,18 @@ async function ensureAuth(){
 const rawFetch=window.fetch.bind(window);
 window.fetch=async(url,options)=>{const r=await rawFetch(url,options);if(r.status===401&&String(url).startsWith('/api/')&&!String(url).startsWith('/api/auth')&&await ensureAuth())return rawFetch(url,options);return r};
 $('upload-btn').onclick=()=>$('upload-input').click();
+$('mkdir-btn').onclick=async()=>{
+ let error='';
+ for(;;){
+  const name=await askPassword(error,'새 폴더 이름','text');
+  if(name===null)return;
+  const folder=currentPath;
+  const r=await fetch('/api/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:folder,name:name.trim()})});
+  const d=await r.json().catch(()=>({}));
+  if(r.ok){if(currentPath===folder)await load(folder,true);$('status').textContent='폴더를 만들었습니다: '+d.name;return}
+  error=d.error||'폴더를 만들지 못했습니다.';
+ }
+};
 $('upload-input').onchange=async()=>{
  const list=[...$('upload-input').files];$('upload-input').value='';if(!list.length)return;
  const folder=currentPath;let ok=0;const bad=[];$('upload-btn').disabled=true;

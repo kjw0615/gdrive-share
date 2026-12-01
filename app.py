@@ -305,7 +305,7 @@ def hub():
 AUTH_COOKIE = 'jw_library'
 AUTH_DAYS = 7
 AUTH_SECRET = hashlib.sha256(('jw-auth:' + PASSWORD + ':' + SHARE_URL).encode()).digest()
-LIBRARY_ENDPOINTS = {'files', 'open_file', 'download', 'search', 'archive_manifest', 'archive_file', 'upload'}
+LIBRARY_ENDPOINTS = {'files', 'open_file', 'download', 'search', 'archive_manifest', 'archive_file', 'upload', 'mkdir'}
 FAILS = {}  # ip -> [count, first failure time]; per server instance, best effort
 
 
@@ -390,7 +390,8 @@ def nas_file_call(params):
             result = json.load(response)
         if result.get('success'):
             return result['data']
-        if result.get('error', {}).get('code') not in (105, 106, 107, 119):
+        NAS_SESSION['error'] = result.get('error', {}).get('code')
+        if NAS_SESSION['error'] not in (105, 106, 107, 119):
             return None
     return None
 
@@ -461,6 +462,25 @@ def upload():
         if result.get('error', {}).get('code') not in (105, 106, 107, 119):
             break
     raise ValueError(f'NAS 업로드에 실패했습니다. (코드 {result.get("error", {}).get("code", "?")}) 계정의 쓰기 권한과 업로드 경로를 확인하세요.')
+
+
+@app.post('/api/mkdir')
+def mkdir():
+    if not UPLOAD_ENABLED:
+        raise ValueError('폴더 만들기가 설정되지 않았습니다. 서버에 NAS_USER와 NAS_PASSWORD 환경변수를 등록하세요.')
+    data = request.get_json(silent=True) or {}
+    trail, _ = folder_at(data.get('path') or '')
+    name = upload_name(data.get('name'))
+    parent = trail[-1]['path']
+    if any(entry['name'].casefold() == name.casefold() for entry in fetch_children(parent)):
+        raise ValueError('같은 이름의 폴더나 파일이 이미 있습니다: ' + name)
+    created = nas_file_call({'api': 'SYNO.FileStation.CreateFolder', 'method': 'create', 'force_parent': 'false',
+                             'folder_path': resolve_upload_root() + ('/' + parent if parent else ''), 'name': name})
+    if created is None:
+        raise ValueError(f'폴더를 만들지 못했습니다. (코드 {NAS_SESSION.get("error", "?")}) 계정의 쓰기 권한과 업로드 경로를 확인하세요.')
+    DRIVE_CACHE.entries.clear()
+    DRIVE_CACHE.bytes = 0
+    return jsonify(ok=True, name=name)
 
 
 # Keep the full library available without listing it on the home page.

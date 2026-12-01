@@ -53,7 +53,7 @@ Vercel 프로젝트의 **Settings → Environment Variables**에 `NAS_SHARE_URL`
 
 ## 업로드
 
-`/library`에서만 가능합니다. 공유 링크는 읽기 전용이라 업로드에는 NAS 계정이 필요합니다.
+업로드와 **새 폴더 만들기**는 `/library`에서만 가능합니다. 공유 링크는 읽기 전용이라 NAS 계정이 필요합니다.
 
 1. NAS에 업로드 전용 계정을 만들고 공유 폴더에만 **읽기/쓰기** 권한을 줍니다. (2단계 인증은 꺼야 합니다.)
 2. Vercel에 `NAS_USER`, `NAS_PASSWORD`를 등록하고 Redeploy합니다.
