@@ -34,7 +34,7 @@ html[data-theme=dark] .dl{border-color:#316d4f}
 </main>
 <script>
 const slug=decodeURIComponent(location.pathname.split('/').filter(Boolean)[0]||'');
-const api='/api/share/'+encodeURIComponent(slug);
+const api='/api/share',sq='slug='+encodeURIComponent(slug);
 const $=id=>document.getElementById(id);
 let items=[],crumbs=[],seq=0;
 document.title=slug+' · 파일 공유';$('title').textContent='📁 '+slug;
@@ -54,7 +54,7 @@ function render(){
       li.className='folder';n.textContent='📂 '+f.name;li.append(n);li.onclick=()=>go(f.path);
     }else{
       n.textContent=f.name;const s=document.createElement('span');s.className='size';s.textContent=fmt(f.size)||(f.downloadFormat?f.downloadFormat.toUpperCase():'');
-      const a=document.createElement('a');a.className='dl';a.textContent='다운로드';a.href=api+'/download?id='+encodeURIComponent(f.id)+'&path='+encodeURIComponent(f.path);
+      const a=document.createElement('a');a.className='dl';a.textContent='다운로드';a.href=api+'/download?'+sq+'&id='+encodeURIComponent(f.id)+'&path='+encodeURIComponent(f.path);
       li.append(n,s,a);
     }
     $('list').append(li);
@@ -65,7 +65,7 @@ async function load(){
   try{path=decodeURIComponent(location.hash.slice(1))}catch{}
   msg('불러오는 중…');$('q').value='';
   try{
-    const r=await fetch(api+'/files?path='+encodeURIComponent(path));
+    const r=await fetch(api+'/files?'+sq+'&path='+encodeURIComponent(path));
     const d=await r.json().catch(()=>({}));
     if(my!==seq)return;
     if(r.status===404&&!path){$('q').hidden=true;$('crumbs').replaceChildren();return msg('존재하지 않는 주소입니다.')}

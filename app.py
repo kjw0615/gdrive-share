@@ -213,9 +213,10 @@ def share_folder(slug):
     raise ShareNotFound()
 
 
-@app.get('/api/share/<slug>/files')
-def share_files(slug):
-    folder = share_folder(slug)
+# The address goes in the query string: non-ASCII URL paths are not reliably decoded on Vercel.
+@app.get('/api/share/files')
+def share_files():
+    folder = share_folder(request.args.get('slug', ''))
     path = request.args.get('path') or folder['id']
     trail, current = within_root(path.split('/')[-1], path, root=folder['id'], root_name=folder['name'])
     if current['mimeType'] != FOLDER:
@@ -227,9 +228,9 @@ def share_files(slug):
     return jsonify(files=items, breadcrumbs=trail)
 
 
-@app.get('/api/share/<slug>/download')
-def share_download(slug):
-    folder = share_folder(slug)
+@app.get('/api/share/download')
+def share_download():
+    folder = share_folder(request.args.get('slug', ''))
     fid = request.args.get('id', '')
     within_root(fid, request.args.get('path', ''), root=folder['id'], root_name=folder['name'])
     return download_redirect(fid)
