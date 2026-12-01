@@ -381,7 +381,8 @@ def search():
 
 
 def zip_name(name):
-    name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', name).strip(' .')
+    # Windows rejects trailing dots/spaces; leading dots (.claude, .git) are fine and kept.
+    name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', name).strip().rstrip(' .')
     return name[:180] or 'untitled'
 
 
