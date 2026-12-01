@@ -88,19 +88,21 @@ DRIVE_CACHE = DriveCache()
 
 def api(path, params):
     # Only cache library browsing/search; permission and download checks stay fresh.
-    if has_request_context() and request.endpoint in ('files', 'search', 'share_files'):
+    if has_request_context() and request.endpoint in ('files', 'search', 'share_files', 'share_tree', 'share_file'):
         cache_key = (ROOT, ROOT_RESOURCE_KEY, KEY, path, tuple(sorted(params.items())))
         return DRIVE_CACHE.fetch(cache_key, lambda: fetch_api(path, params),
                                  fresh=request.args.get('fresh') == '1')
     return fetch_api(path, params)
 
 
+def drive_headers():
+    keys = sorted({root + '/' + key for root, key in RESOURCE_KEYS if key})
+    return {'X-Goog-Drive-Resource-Keys': ','.join(keys)} if keys else {}
+
+
 def fetch_api(path, params):
     params = dict(params, key=KEY)
-    headers = {}
-    keys = sorted({root + '/' + key for root, key in RESOURCE_KEYS if key})
-    if keys:
-        headers['X-Goog-Drive-Resource-Keys'] = ','.join(keys)
+    headers = drive_headers()
     with urlopen(Request('https://www.googleapis.com/drive/v3/' + path + '?' + urlencode(params), headers=headers), timeout=10) as response:
         return json.load(response)
 
@@ -225,6 +227,85 @@ def share_files():
         item['path'] = trail[-1]['path'] + '/' + item['id']
         item['downloadFormat'] = EXPORTS.get(item['mimeType'], ('', '', ''))[1]
     return jsonify(files=items, breadcrumbs=trail)
+
+
+MAX_TREE_FOLDERS, MAX_TREE_FILES = 150, 1000
+
+
+@app.get('/api/share/tree')
+def share_tree():
+    """Every downloadable file under the current folder, with its relative path, for "save to folder"."""
+    folder = share_folder(request.args.get('slug', ''))
+    path = request.args.get('path') or folder['id']
+    _, current = within_root(path.split('/')[-1], path, root=folder['id'], root_name=folder['name'])
+    if current['mimeType'] != FOLDER:
+        raise ValueError('폴더가 아닙니다.')
+    dirs, files = [], []
+    queue, seen = deque([(path, '')]), 0
+    while queue:
+        parent, rel = queue.popleft()
+        seen += 1
+        if seen > MAX_TREE_FOLDERS:
+            raise ValueError('폴더가 너무 많아 한 번에 저장할 수 없습니다. 하위 폴더별로 저장해 주세요.')
+        for item in list_children(parent.split('/')[-1]):
+            if item['id'] in parent.split('/'):
+                continue
+            name = zip_name(item['name'])
+            child_path = parent + '/' + item['id']
+            if item['mimeType'] == FOLDER:
+                dirs.append(rel + name)
+                queue.append((child_path, rel + name + '/'))
+                continue
+            if item.get('capabilities', {}).get('canDownload') is False:
+                continue
+            if item['mimeType'].startswith('application/vnd.google-apps.') and item['mimeType'] not in EXPORTS:
+                continue
+            if item['mimeType'] in EXPORTS:
+                extension = '.' + EXPORTS[item['mimeType']][1]
+                if not name.lower().endswith(extension):
+                    name += extension
+            files.append(dict(rel=rel + name, id=item['id'], path=child_path,
+                              size=int(item['size']) if item.get('size') else None))
+            if len(files) > MAX_TREE_FILES:
+                raise ValueError('파일이 너무 많아 한 번에 저장할 수 없습니다. 하위 폴더별로 저장해 주세요.')
+    return jsonify(name=current['name'], dirs=dirs, files=files)
+
+
+@app.get('/api/share/file')
+def share_file():
+    folder = share_folder(request.args.get('slug', ''))
+    fid = request.args.get('id', '')
+    within_root(fid, request.args.get('path', ''), root=folder['id'], root_name=folder['name'])
+    item = metadata(fid)
+    if item['mimeType'] == FOLDER:
+        raise ValueError('폴더가 아닙니다.')
+    if item.get('capabilities', {}).get('canDownload') is False:
+        raise ValueError('소유자가 다운로드를 허용하지 않은 파일입니다.')
+    if item['mimeType'].startswith('application/vnd.google-apps.') and item['mimeType'] not in EXPORTS:
+        raise ValueError('이 Google 파일 형식은 저장을 지원하지 않습니다.')
+    if not LIVE:
+        return Response(('예시 파일: ' + item['name']).encode(), mimetype='application/octet-stream')
+    params, path = dict(key=KEY), 'files/' + fid
+    if item['mimeType'] in EXPORTS:
+        path += '/export'
+        params['mimeType'] = EXPORTS[item['mimeType']][0]
+    else:
+        params.update(alt='media', supportsAllDrives='true')
+    upstream = urlopen(Request('https://www.googleapis.com/drive/v3/' + path + '?' + urlencode(params),
+                               headers=drive_headers()), timeout=10)
+
+    def chunks():
+        with upstream:
+            while True:
+                chunk = upstream.read(65536)
+                if not chunk:
+                    break
+                yield chunk
+    response = Response(stream_with_context(chunks()), mimetype='application/octet-stream')
+    length = upstream.headers.get('Content-Length')
+    if length and item['mimeType'] not in EXPORTS:
+        response.headers['Content-Length'] = length
+    return response
 
 
 @app.get('/api/share/download')

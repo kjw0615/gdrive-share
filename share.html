@@ -24,11 +24,16 @@ li.folder{cursor:pointer}li.folder:hover{background:var(--soft)}
 html[data-theme=dark] .dl{border-color:#316d4f}
 .msg{justify-content:center;color:var(--muted);padding:40px 16px;text-align:center}
 @media(max-width:520px){li{flex-wrap:wrap}.size{order:3;width:100%}}
+.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.save,.cancel{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:8px;padding:9px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer}
+.save:not(:disabled):hover{border-color:var(--green-deep)}.save:disabled{opacity:.55;cursor:not-allowed}
+#savemsg{color:var(--muted);font-size:13px;overflow-wrap:anywhere;flex:1;min-width:180px}
 </style>
 <main>
 <div class="top"><a href="/"><img src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756"></a></div>
 <h1 id="title"></h1>
 <nav id="crumbs" aria-label="폴더 경로"></nav>
+<div class="tools" id="tools" hidden><button id="save" class="save" type="button">📥 폴더로 저장</button><button id="cancel" class="cancel" type="button" hidden>취소</button><span id="savemsg" role="status" aria-live="polite"></span></div>
 <input id="q" type="search" placeholder="현재 폴더에서 검색" aria-label="현재 폴더에서 검색" hidden>
 <ul id="list"></ul>
 </main>
@@ -68,11 +73,53 @@ async function load(){
     const r=await fetch(api+'/files?'+sq+'&path='+encodeURIComponent(path));
     const d=await r.json().catch(()=>({}));
     if(my!==seq)return;
-    if(r.status===404&&!path){$('q').hidden=true;$('crumbs').replaceChildren();return msg('존재하지 않는 주소입니다.')}
+    if(r.status===404&&!path){$('q').hidden=true;$('tools').hidden=true;$('crumbs').replaceChildren();return msg('존재하지 않는 주소입니다.')}
     if(!r.ok)return msg(d.error||'목록을 불러오지 못했습니다.');
-    items=d.files;crumbs=d.breadcrumbs;$('q').hidden=false;render();
+    items=d.files;crumbs=d.breadcrumbs;curPath=path;$('q').hidden=false;$('tools').hidden=false;render();
   }catch{if(my===seq)msg('목록을 불러오지 못했습니다.')}
 }
+
+const canSave=typeof window.showDirectoryPicker==='function';
+let curPath='',saving=null;
+const bad=/[\\/:*?"<>|\x00-\x1f]/g;
+const clean=n=>(n.replace(bad,'_').replace(/[. ]+$/,'')||'_').slice(0,150);
+function setMsg(t){$('savemsg').textContent=t}
+async function saveFolder(){
+  if(saving)return;
+  let root;
+  try{root=await showDirectoryPicker({mode:'readwrite'})}catch(e){return}
+  const ctl=new AbortController();saving=ctl;
+  $('save').disabled=true;$('cancel').hidden=false;
+  let done=0;const fail=[];
+  try{
+    setMsg('폴더 목록을 확인하는 중…');
+    const r=await fetch(api+'/tree?'+sq+'&path='+encodeURIComponent(curPath),{signal:ctl.signal});
+    const t=await r.json().catch(()=>({}));
+    if(!r.ok)throw Error(t.error||'목록을 불러오지 못했습니다.');
+    const top=await root.getDirectoryHandle(clean(t.name),{create:true});
+    const dirOf=async parts=>{let d=top;for(const p of parts)d=await d.getDirectoryHandle(clean(p),{create:true});return d};
+    for(const d of t.dirs)await dirOf(d.split('/'));
+    for(const f of t.files){
+      if(ctl.signal.aborted)throw new DOMException('cancel','AbortError');
+      setMsg('저장 중 '+(done+fail.length+1)+' / '+t.files.length+' · '+f.rel);
+      try{
+        const parts=f.rel.split('/'),name=clean(parts.pop());
+        const dir=await dirOf(parts);
+        const res=await fetch(api+'/file?'+sq+'&id='+encodeURIComponent(f.id)+'&path='+encodeURIComponent(f.path),{signal:ctl.signal});
+        if(!res.ok||!res.body)throw Error('download');
+        const w=await (await dir.getFileHandle(name,{create:true})).createWritable();
+        await res.body.pipeTo(w,{signal:ctl.signal});
+        done++;
+      }catch(e){if(e.name==='AbortError')throw e;fail.push(f.rel)}
+    }
+    setMsg('저장 완료: '+done+'개'+(fail.length?' · 실패 '+fail.length+'개 ('+fail.slice(0,3).join(', ')+(fail.length>3?' 외':'')+')':''));
+  }catch(e){
+    setMsg(e.name==='AbortError'?'저장을 취소했습니다. (저장된 '+done+'개는 폴더에 남아 있습니다.)':(e.message||'저장하지 못했습니다.'));
+  }finally{saving=null;$('save').disabled=false;$('cancel').hidden=true}
+}
+$('save').onclick=saveFolder;
+$('cancel').onclick=()=>{if(saving)saving.abort()};
+if(!canSave){$('save').disabled=true;setMsg('폴더로 저장은 PC의 Chrome 또는 Edge에서 사용할 수 있습니다.')}
 $('q').addEventListener('input',render);
 addEventListener('hashchange',load);
 load();
