@@ -29,6 +29,7 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--soft);borde
 
 .skeleton-bar{height:12px;border-radius:5px;background:var(--line);width:70%;animation:loading-pulse 1.4s ease-in-out infinite}.skeleton-icon{width:24px;height:29px;border-radius:5px;background:var(--line);flex-shrink:0}.loading-row{pointer-events:none}.loading-row .file-name{min-height:38px}.loading-row td:nth-child(2) .skeleton-bar{width:45%}.loading-row td:nth-child(3) .skeleton-bar{width:100px;height:32px}#status.is-loading{display:flex;align-items:center;gap:10px}#status.is-loading:before{content:"";width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--green);border-radius:50%;animation:loading-spin .8s linear infinite;flex-shrink:0}@keyframes loading-pulse{50%{opacity:.35}}@keyframes loading-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.skeleton-bar,#status.is-loading:before{animation:none}}
 
+#upload-btn[hidden]{display:none}
 .footer .footer-inner{justify-content:flex-end;align-items:flex-end}.footer .footer-name{margin-left:auto}
 </style>
 <aside id="sidebar" class="sidebar" aria-label="사이트 탐색"><button id="sidebar-close" class="action sidebar-close" type="button" aria-label="메뉴 닫기">닫기</button><a class="sidebar-brand" href="/"><img class="sidebar-logo" src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756"></a><span class="nav-caption">WORKSPACE</span><nav><a href="/" data-page="library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>자료실</a></nav><div class="sidebar-bottom"><p class="sidebar-copyright">모든 자료의 <strong>저작권은 각 원저작자 및 권리자에게 있습니다.</strong></p></div></aside><button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="메뉴 닫기" hidden></button><div class="app-layout"><main>
@@ -205,19 +206,38 @@ let initialPath=typeof history.state?.jwFolder==='string'?history.state.jwFolder
 if(location.hash){try{initialPath=decodeURIComponent(location.hash.slice(1))}catch{initialPath=''}}
 
 const MAX_UPLOAD=4*1024*1024;
+function askPassword(error){
+ return new Promise(resolve=>{
+  const dialog=document.createElement('dialog'),form=document.createElement('form'),title=document.createElement('p'),input=document.createElement('input'),note=document.createElement('p'),row=document.createElement('div'),cancel=document.createElement('button'),ok=document.createElement('button');
+  dialog.style.cssText='border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--ink);padding:22px;width:min(92vw,340px)';
+  form.method='dialog';title.textContent='비밀번호를 입력하세요.';title.style.cssText='margin:0 0 12px;font-weight:500';
+  input.type='password';input.autocomplete='current-password';input.required=true;input.setAttribute('aria-label','비밀번호');input.style.cssText='width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:rgba(127,127,127,.14);color:var(--ink);font:inherit;padding:11px 12px';
+  note.textContent=error||'';note.style.cssText='margin:8px 0 0;min-height:20px;font-size:13px;color:#d33';note.setAttribute('role','alert');
+  row.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:10px';
+  cancel.type='button';cancel.className='action';cancel.textContent='취소';ok.type='submit';ok.className='action action-download';ok.textContent='확인';
+  row.append(cancel,ok);form.append(title,input,note,row);dialog.append(form);document.body.append(dialog);
+  let result=null;
+  cancel.onclick=()=>dialog.close();
+  form.onsubmit=e=>{e.preventDefault();result=input.value;dialog.close()};
+  dialog.addEventListener('cancel',()=>{result=null});
+  dialog.addEventListener('close',()=>{dialog.remove();resolve(result)});
+  dialog.showModal();input.focus();
+ });
+}
 async function ensureAuth(){
  const state=await (await fetch('/api/auth')).json().catch(()=>({}));
  $('upload-btn').hidden=!state.upload;
  if(state.ok)return true;
  if(state.configured===false){alert('서버에 비밀번호가 설정되지 않아 자료실을 열 수 없습니다.');location.href='/';return false}
+ let error='';
  for(;;){
-  const password=prompt('비밀번호를 입력하세요.');
+  const password=await askPassword(error);
   if(password===null){location.href='/';return false}
   const r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});
   const d=await r.json().catch(()=>({}));
   if(d.ok){$('upload-btn').hidden=!d.upload;return true}
-  alert(d.error||'비밀번호가 올바르지 않습니다.');
-  if(r.status===429){location.href='/';return false}
+  if(r.status===429){alert(d.error);location.href='/';return false}
+  error=d.error||'비밀번호가 올바르지 않습니다.';
  }
 }
 const rawFetch=window.fetch.bind(window);

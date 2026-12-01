@@ -380,6 +380,41 @@ def nas_login():
     NAS_SESSION['sid'] = result['data']['sid']
 
 
+def nas_file_call(params):
+    """File Station call with the upload account; logs in again once if the session expired."""
+    for attempt in (0, 1):
+        if attempt or 'sid' not in NAS_SESSION:
+            nas_login()
+        query = urlencode(dict(params, version='2', _sid=NAS_SESSION['sid']))
+        with urlopen(BASE + '/webapi/entry.cgi?' + query, timeout=20) as response:
+            result = json.load(response)
+        if result.get('success'):
+            return result['data']
+        if result.get('error', {}).get('code') not in (105, 106, 107, 119):
+            return None
+    return None
+
+
+def resolve_upload_root():
+    """File Station path of the shared folder. The link only knows the folder name, not which
+    NAS shared folder it lives in, so look for the one whose contents match the link's listing."""
+    if os.getenv('NAS_UPLOAD_PATH', '').strip():
+        return UPLOAD_ROOT
+    if NAS_SESSION.get('root'):
+        return NAS_SESSION['root']
+    shares = nas_file_call({'api': 'SYNO.FileStation.List', 'method': 'list_share'})
+    names = [x['name'] for x in (shares or {}).get('shares', [])]
+    wanted = {entry['name'] for entry in fetch_children('')}
+    candidates = ['/' + ROOT_NAME] + ['/' + share + '/' + ROOT_NAME for share in names]
+    for candidate in candidates:
+        listing = nas_file_call({'api': 'SYNO.FileStation.List', 'method': 'list', 'folder_path': candidate, 'limit': 1000})
+        if listing is not None and wanted <= {x['name'] for x in listing.get('files', [])}:
+            NAS_SESSION['root'] = candidate
+            return candidate
+    raise ValueError('NAS에서 공유 폴더 "' + ROOT_NAME + '"의 위치를 찾지 못했습니다. 업로드 계정이 접근할 수 있는 공유 폴더: '
+                     + (', '.join(names) or '없음') + ' — 위치가 확인되면 NAS_UPLOAD_PATH를 지정하세요.')
+
+
 def upload_name(name):
     name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', name or '').strip().rstrip(' .')
     if not name or name in ('.', '..') or len(name) > 200:
@@ -412,7 +447,7 @@ def upload():
         raise ValueError('파일은 4MB까지 업로드할 수 있습니다.')
     if any(entry['name'] == name for entry in fetch_children(trail[-1]['path'])):
         raise ValueError('같은 이름의 파일이 이미 있습니다: ' + name)
-    target = UPLOAD_ROOT + ('/' + trail[-1]['path'] if trail[-1]['path'] else '')
+    target = resolve_upload_root() + ('/' + trail[-1]['path'] if trail[-1]['path'] else '')
     body, content_type = multipart({'path': target, 'create_parents': 'false', 'overwrite': 'false'}, name, data)
     for attempt in (0, 1):
         if attempt or 'sid' not in NAS_SESSION:
