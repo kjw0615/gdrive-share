@@ -19,7 +19,7 @@ from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlparse
-from urllib.request import HTTPCookieProcessor, Request, build_opener
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 
 from flask import Flask, Response, g, has_request_context, jsonify, redirect, request, send_from_directory, stream_with_context
 from werkzeug.exceptions import HTTPException
@@ -40,7 +40,7 @@ def load_config():
             name, value = name.strip(), value.strip()
             if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
                 value = value[1:-1]
-            if name in ('NAS_SHARE_URL', 'PORT'):
+            if name in ('NAS_SHARE_URL', 'PASSWORD', 'NAS_USER', 'NAS_PASSWORD', 'NAS_UPLOAD_PATH', 'PORT'):
                 os.environ.setdefault(name, value)
 
 
@@ -63,6 +63,13 @@ if os.getenv('VERCEL') and not SHARE_URL:
     raise ValueError('Vercel에서 NAS_SHARE_URL 환경변수를 설정하세요.')
 LIVE = bool(SHARE_URL)
 BASE, SID, ROOT_NAME = parse_share_url(SHARE_URL) if LIVE else ('', '', '')
+PASSWORD = os.getenv('PASSWORD', '')  # library password (the /<folder> shares stay public)
+NAS_USER = os.getenv('NAS_USER', '').strip()
+NAS_PASSWORD = os.getenv('NAS_PASSWORD', '')
+# File Station path of the shared folder, if it differs from the share link's folder name.
+UPLOAD_ROOT = '/' + (os.getenv('NAS_UPLOAD_PATH', '').strip().strip('/') or ROOT_NAME)
+UPLOAD_ENABLED = bool(LIVE and NAS_USER and NAS_PASSWORD)
+MAX_UPLOAD = 4 * 1024 * 1024  # Vercel rejects request bodies over ~4.5MB
 
 FOLDER = 'application/vnd.google-apps.folder'  # the front-end's folder marker
 HIDDEN = {'desktop.ini', 'thumbs.db', '.ds_store'}
@@ -269,7 +276,7 @@ def send_file(item, disposition):
 
 app = Flask(__name__, static_folder=None)
 app.json.ensure_ascii = False
-app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD + 256 * 1024
 
 
 @app.after_request
@@ -291,6 +298,134 @@ def index():
 @app.get('/hub')
 def hub():
     return redirect('/', code=302)
+
+
+# ---------------------------------------------------------------- library password
+
+AUTH_COOKIE = 'jw_library'
+AUTH_DAYS = 7
+AUTH_SECRET = hashlib.sha256(('jw-auth:' + PASSWORD + ':' + SHARE_URL).encode()).digest()
+LIBRARY_ENDPOINTS = {'files', 'open_file', 'download', 'search', 'archive_manifest', 'archive_file', 'upload'}
+FAILS = {}  # ip -> [count, first failure time]; per server instance, best effort
+
+
+def auth_required():
+    # Without a configured password the library stays locked, except for the local demo data.
+    return LIVE or bool(PASSWORD)
+
+
+def make_token():
+    expires = str(int(time.time()) + AUTH_DAYS * 86400)
+    return expires + '.' + hmac.new(AUTH_SECRET, expires.encode(), hashlib.sha256).hexdigest()
+
+
+def authed():
+    if not auth_required():
+        return True
+    if not PASSWORD:
+        return False
+    expires, _, signature = request.cookies.get(AUTH_COOKIE, '').partition('.')
+    good = hmac.new(AUTH_SECRET, expires.encode(), hashlib.sha256).hexdigest()
+    return expires.isdigit() and int(expires) > time.time() and hmac.compare_digest(signature, good)
+
+
+@app.before_request
+def require_login():
+    if request.endpoint in LIBRARY_ENDPOINTS and not authed():
+        return jsonify(error='비밀번호가 필요합니다.'), 401
+
+
+@app.route('/api/auth', methods=['GET', 'POST'])
+def auth():
+    if request.method == 'GET':
+        return jsonify(ok=authed(), configured=bool(PASSWORD) or not auth_required(), upload=UPLOAD_ENABLED)
+    if not PASSWORD:
+        return jsonify(ok=False, error='서버에 PASSWORD 환경변수가 설정되지 않았습니다.'), 503
+    ip = (request.headers.get('X-Forwarded-For', '').split(',')[0].strip() or request.remote_addr or '?')
+    count, first = FAILS.get(ip, (0, time.time()))
+    if time.time() - first > 600:
+        count, first = 0, time.time()
+    if count >= 5:
+        return jsonify(ok=False, error='시도 횟수가 너무 많습니다. 10분 뒤에 다시 시도하세요.'), 429
+    given = (request.get_json(silent=True) or {}).get('password', '')
+    given = given if isinstance(given, str) else ''
+    if not hmac.compare_digest(hashlib.sha256(given.encode()).digest(), hashlib.sha256(PASSWORD.encode()).digest()):
+        FAILS[ip] = (count + 1, first)
+        if len(FAILS) > 1000:
+            FAILS.clear()
+        return jsonify(ok=False, error='비밀번호가 올바르지 않습니다.'), 401
+    FAILS.pop(ip, None)
+    response = jsonify(ok=True, upload=UPLOAD_ENABLED)
+    response.set_cookie(AUTH_COOKIE, make_token(), max_age=AUTH_DAYS * 86400, httponly=True, samesite='Lax',
+                        secure=request.headers.get('X-Forwarded-Proto', request.scheme) == 'https')
+    return response
+
+
+# ---------------------------------------------------------------- upload (needs a NAS account)
+
+NAS_SESSION = {}
+
+
+def nas_account_call(url, data, content_type='application/x-www-form-urlencoded'):
+    with urlopen(Request(url, data=data, headers={'Content-Type': content_type}), timeout=25) as response:
+        return json.load(response)
+
+
+def nas_login():
+    body = urlencode({'api': 'SYNO.API.Auth', 'version': '3', 'method': 'login', 'account': NAS_USER,
+                      'passwd': NAS_PASSWORD, 'session': 'FileStation', 'format': 'sid'}).encode()
+    result = nas_account_call(BASE + '/webapi/auth.cgi', body)
+    if not result.get('success'):
+        raise ValueError(f'NAS 계정 로그인에 실패했습니다. (코드 {result.get("error", {}).get("code", "?")}) NAS_USER와 NAS_PASSWORD를 확인하세요.')
+    NAS_SESSION['sid'] = result['data']['sid']
+
+
+def upload_name(name):
+    name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', name or '').strip().rstrip(' .')
+    if not name or name in ('.', '..') or len(name) > 200:
+        raise ValueError('파일 이름이 올바르지 않습니다.')
+    return name
+
+
+def multipart(fields, filename, data):
+    boundary = secrets.token_hex(16)
+    out = b''
+    for key, value in fields.items():
+        out += f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+    out += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            'Content-Type: application/octet-stream\r\n\r\n').encode() + data + f'\r\n--{boundary}--\r\n'.encode()
+    return out, 'multipart/form-data; boundary=' + boundary
+
+
+@app.post('/api/upload')
+def upload():
+    if not UPLOAD_ENABLED:
+        raise ValueError('업로드가 설정되지 않았습니다. 서버에 NAS_USER와 NAS_PASSWORD 환경변수를 등록하세요.')
+    folder = request.form.get('path', '')
+    trail, _ = folder_at(folder)
+    uploaded = request.files.get('file')
+    if uploaded is None:
+        raise ValueError('업로드할 파일을 선택하세요.')
+    name = upload_name(uploaded.filename)
+    data = uploaded.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise ValueError('파일은 4MB까지 업로드할 수 있습니다.')
+    if any(entry['name'] == name for entry in fetch_children(trail[-1]['path'])):
+        raise ValueError('같은 이름의 파일이 이미 있습니다: ' + name)
+    target = UPLOAD_ROOT + ('/' + trail[-1]['path'] if trail[-1]['path'] else '')
+    body, content_type = multipart({'path': target, 'create_parents': 'false', 'overwrite': 'false'}, name, data)
+    for attempt in (0, 1):
+        if attempt or 'sid' not in NAS_SESSION:
+            nas_login()
+        url = BASE + '/webapi/entry.cgi?' + urlencode({'api': 'SYNO.FileStation.Upload', 'version': '2', 'method': 'upload', '_sid': NAS_SESSION['sid']})
+        result = nas_account_call(url, body, content_type)
+        if result.get('success'):
+            DRIVE_CACHE.entries.clear()
+            DRIVE_CACHE.bytes = 0
+            return jsonify(ok=True, name=name)
+        if result.get('error', {}).get('code') not in (105, 106, 107, 119):
+            break
+    raise ValueError(f'NAS 업로드에 실패했습니다. (코드 {result.get("error", {}).get("code", "?")}) 계정의 쓰기 권한과 업로드 경로를 확인하세요.')
 
 
 # Keep the full library available without listing it on the home page.
