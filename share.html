@@ -9,6 +9,9 @@ main{width:min(100% - 32px,860px);margin:0 auto;padding:32px 0 64px}
 a{color:inherit;text-decoration:none}
 .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:32px}
 .top img{width:130px;height:auto;display:block}html[data-theme=dark] .top img{filter:brightness(0) invert(1)}
+.theme{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:6px;padding:8px 12px;font:inherit;font-size:13px;font-weight:500;cursor:pointer}
+.theme:hover{border-color:var(--green-deep)}
+.site{margin:0 0 6px;color:var(--muted);font-size:17px;font-weight:600;letter-spacing:.12em}
 h1{font-size:clamp(24px,4vw,34px);font-weight:500;letter-spacing:-.03em;margin:0 0 20px;overflow-wrap:anywhere}
 nav{display:flex;flex-wrap:wrap;gap:2px;align-items:center;margin-bottom:14px;font-size:14px;color:var(--muted)}
 nav button{background:transparent;border:0;color:var(--muted);font:inherit;padding:6px;border-radius:4px;cursor:pointer}
@@ -16,11 +19,21 @@ nav button:hover{background:var(--soft);color:var(--ink)}nav button:last-child{c
 input{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);font:inherit;font-size:14px;padding:12px 14px;margin-bottom:14px}
 input:focus{outline:0;border-color:var(--green-deep)}
 ul{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-li{display:flex;align-items:center;gap:12px;padding:14px 16px;border-top:1px solid var(--line)}li:first-child{border-top:0}
+li{display:flex;align-items:center;gap:14px;padding:18px 20px;border-top:1px solid var(--line)}li:first-child{border-top:0}
 li.folder{cursor:pointer}li.folder:hover{background:var(--soft)}
-.name{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:500}
-.size{color:var(--muted);font-size:13px;white-space:nowrap}
-.dl{border:1px solid #b7e9d0;background:var(--green);color:#171717;border-radius:6px;padding:8px 14px;font-size:13px;font-weight:500;white-space:nowrap}
+.name{flex:1;min-width:0;overflow-wrap:anywhere;font-size:17px;font-weight:500}
+.size{color:var(--muted);font-size:14px;white-space:nowrap}
+.dl{border:1px solid #b7e9d0;background:var(--green);color:#171717;border-radius:6px;padding:9px 16px;font-size:14px;font-weight:500;white-space:nowrap}
+ul.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;border:0;border-radius:0;overflow:visible}
+ul.grid li{flex-direction:column;align-items:stretch;justify-content:space-between;text-align:center;gap:10px;padding:22px 14px;border:1px solid var(--line);border-radius:12px;min-height:150px}
+ul.grid li:first-child{border-top:1px solid var(--line)}
+ul.grid li.msg{grid-column:1/-1;min-height:0}
+ul.grid .name{flex:0 1 auto;font-size:16px}
+ul.grid .name::first-line{font-size:16px}
+ul.grid .dl{text-align:center}
+.views{margin-left:auto;display:flex;gap:6px}
+.views button{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:8px;padding:9px 12px;font:inherit;font-size:13px;cursor:pointer}
+.views button[aria-pressed=true]{border-color:var(--green-deep);background:var(--green);color:#171717}
 html[data-theme=dark] .dl{border-color:#316d4f}
 .msg{justify-content:center;color:var(--muted);padding:40px 16px;text-align:center}
 @media(max-width:520px){li{flex-wrap:wrap}.size{order:3;width:100%}}
@@ -30,11 +43,11 @@ html[data-theme=dark] .dl{border-color:#316d4f}
 #savemsg{color:var(--muted);font-size:13px;overflow-wrap:anywhere;flex:1;min-width:180px}
 </style>
 <main>
-<div class="top"><a href="/"><img src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756"></a></div>
+<div class="top"><img src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756"><button id="theme" class="theme" type="button"></button></div>
+<p class="site">파일 공유</p>
 <h1 id="title"></h1>
 <nav id="crumbs" aria-label="폴더 경로"></nav>
-<div class="tools" id="tools" hidden><button id="save" class="save" type="button">📥 폴더로 저장</button><button id="cancel" class="cancel" type="button" hidden>취소</button><span id="savemsg" role="status" aria-live="polite"></span></div>
-<input id="q" type="search" placeholder="현재 폴더에서 검색" aria-label="현재 폴더에서 검색" hidden>
+<div class="tools" id="tools" hidden><button id="save" class="save" type="button">📥 폴더로 저장</button><button id="cancel" class="cancel" type="button" hidden>취소</button><span id="savemsg" role="status" aria-live="polite"></span><div class="views" role="group" aria-label="보기 방식"><button id="v-list" type="button" aria-pressed="true">☰ 리스트</button><button id="v-grid" type="button" aria-pressed="false">▦ 타일</button></div></div>
 <ul id="list"></ul>
 </main>
 <script>
@@ -49,9 +62,8 @@ const go=path=>{location.hash=path&&crumbs.length&&path!==crumbs[0].path?encodeU
 function render(){
   $('crumbs').replaceChildren();
   crumbs.forEach((c,i)=>{if(i)$('crumbs').append('›');const b=document.createElement('button');b.type='button';b.textContent=c.name;b.onclick=()=>go(c.path);$('crumbs').append(b)});
-  const k=$('q').value.trim().toLowerCase();
-  const rows=items.filter(f=>f.name.toLowerCase().includes(k));
-  if(!rows.length)return msg(k?'검색 결과가 없습니다.':'비어 있는 폴더입니다.');
+  const rows=items;
+  if(!rows.length)return msg('비어 있는 폴더입니다.');
   $('list').replaceChildren();
   for(const f of rows){
     const li=document.createElement('li'),n=document.createElement('span');n.className='name';
@@ -68,14 +80,14 @@ function render(){
 async function load(){
   const my=++seq;let path='';
   try{path=decodeURIComponent(location.hash.slice(1))}catch{}
-  msg('불러오는 중…');$('q').value='';
+  msg('불러오는 중…');
   try{
     const r=await fetch(api+'/files?'+sq+'&path='+encodeURIComponent(path));
     const d=await r.json().catch(()=>({}));
     if(my!==seq)return;
-    if(r.status===404&&!path){$('q').hidden=true;$('tools').hidden=true;$('crumbs').replaceChildren();return msg('존재하지 않는 주소입니다.')}
+    if(r.status===404&&!path){$('tools').hidden=true;$('crumbs').replaceChildren();return msg('존재하지 않는 주소입니다.')}
     if(!r.ok)return msg(d.error||'목록을 불러오지 못했습니다.');
-    items=d.files;crumbs=d.breadcrumbs;curPath=path;$('q').hidden=false;$('tools').hidden=false;render();
+    items=d.files;crumbs=d.breadcrumbs;curPath=path;$('tools').hidden=false;render();
   }catch{if(my===seq)msg('목록을 불러오지 못했습니다.')}
 }
 
@@ -130,7 +142,18 @@ async function saveFolder(){
 $('save').onclick=saveFolder;
 $('cancel').onclick=()=>{if(saving)saving.abort()};
 if(!canSave){$('save').disabled=true;setMsg('폴더로 저장은 PC의 Chrome 또는 Edge에서 사용할 수 있습니다.')}
-$('q').addEventListener('input',render);
+function themeLabel(){const d=document.documentElement.dataset.theme==='dark';$('theme').textContent=d?'일반모드':'다크모드';$('theme').setAttribute('aria-label',d?'일반모드로 전환':'다크모드로 전환')}
+$('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('jw-theme',t)}catch{}themeLabel()};
+themeLabel();
+function setView(v){
+  $('list').classList.toggle('grid',v==='grid');
+  $('v-list').setAttribute('aria-pressed',v!=='grid');$('v-grid').setAttribute('aria-pressed',v==='grid');
+  try{localStorage.setItem('jw-share-view',v)}catch{}
+}
+$('v-list').onclick=()=>setView('list');
+$('v-grid').onclick=()=>setView('grid');
+let v0='list';try{v0=localStorage.getItem('jw-share-view')||'list'}catch{}
+setView(v0);
 addEventListener('hashchange',load);
 load();
 </script>

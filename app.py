@@ -303,7 +303,8 @@ def hub():
 # ---------------------------------------------------------------- library password
 
 AUTH_COOKIE = 'jw_library'
-AUTH_DAYS = 7
+AUTH_IDLE = 2 * 3600   # logged out after 2 hours without activity
+AUTH_MAX = 12 * 3600   # and always after 12 hours
 AUTH_SECRET = hashlib.sha256(('jw-auth:' + PASSWORD + ':' + SHARE_URL).encode()).digest()
 LIBRARY_ENDPOINTS = {'files', 'open_file', 'download', 'search', 'archive_manifest', 'archive_file', 'upload', 'mkdir'}
 FAILS = {}  # ip -> [count, first failure time]; per server instance, best effort
@@ -314,9 +315,27 @@ def auth_required():
     return LIVE or bool(PASSWORD)
 
 
-def make_token():
-    expires = str(int(time.time()) + AUTH_DAYS * 86400)
-    return expires + '.' + hmac.new(AUTH_SECRET, expires.encode(), hashlib.sha256).hexdigest()
+def sign(payload):
+    return hmac.new(AUTH_SECRET, payload.encode(), hashlib.sha256).hexdigest()
+
+
+def make_token(start=None):
+    now = int(time.time())
+    start = start or now
+    payload = f'{start}:{min(now + AUTH_IDLE, start + AUTH_MAX)}'
+    return payload + '.' + sign(payload)
+
+
+def read_token():
+    """Return (start, expires) of a valid cookie, else None."""
+    payload, _, signature = request.cookies.get(AUTH_COOKIE, '').partition('.')
+    start, _, expires = payload.partition(':')
+    if not (start.isdigit() and expires.isdigit()) or not hmac.compare_digest(signature, sign(payload)):
+        return None
+    now = time.time()
+    if int(expires) <= now or int(start) + AUTH_MAX <= now:
+        return None
+    return int(start), int(expires)
 
 
 def authed():
@@ -324,9 +343,23 @@ def authed():
         return True
     if not PASSWORD:
         return False
-    expires, _, signature = request.cookies.get(AUTH_COOKIE, '').partition('.')
-    good = hmac.new(AUTH_SECRET, expires.encode(), hashlib.sha256).hexdigest()
-    return expires.isdigit() and int(expires) > time.time() and hmac.compare_digest(signature, good)
+    return read_token() is not None
+
+
+def set_auth_cookie(response, start=None):
+    # No max_age: a session cookie that also disappears when the browser closes.
+    response.set_cookie(AUTH_COOKIE, make_token(start), httponly=True, samesite='Lax',
+                        secure=request.headers.get('X-Forwarded-Proto', request.scheme) == 'https')
+
+
+@app.after_request
+def extend_session(response):
+    # Activity on library endpoints pushes the idle deadline forward (never past the 12 hour limit).
+    if request.endpoint in LIBRARY_ENDPOINTS and PASSWORD and response.status_code < 400:
+        token = read_token()
+        if token and token[1] - time.time() < AUTH_IDLE - 60:
+            set_auth_cookie(response, token[0])
+    return response
 
 
 @app.before_request
@@ -356,8 +389,7 @@ def auth():
         return jsonify(ok=False, error='비밀번호가 올바르지 않습니다.'), 401
     FAILS.pop(ip, None)
     response = jsonify(ok=True, upload=UPLOAD_ENABLED)
-    response.set_cookie(AUTH_COOKIE, make_token(), max_age=AUTH_DAYS * 86400, httponly=True, samesite='Lax',
-                        secure=request.headers.get('X-Forwarded-Proto', request.scheme) == 'https')
+    set_auth_cookie(response)
     return response
 
 

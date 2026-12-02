@@ -30,9 +30,10 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--soft);borde
 .skeleton-bar{height:12px;border-radius:5px;background:var(--line);width:70%;animation:loading-pulse 1.4s ease-in-out infinite}.skeleton-icon{width:24px;height:29px;border-radius:5px;background:var(--line);flex-shrink:0}.loading-row{pointer-events:none}.loading-row .file-name{min-height:38px}.loading-row td:nth-child(2) .skeleton-bar{width:45%}.loading-row td:nth-child(3) .skeleton-bar{width:100px;height:32px}#status.is-loading{display:flex;align-items:center;gap:10px}#status.is-loading:before{content:"";width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--green);border-radius:50%;animation:loading-spin .8s linear infinite;flex-shrink:0}@keyframes loading-pulse{50%{opacity:.35}}@keyframes loading-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.skeleton-bar,#status.is-loading:before{animation:none}}
 
 #upload-btn[hidden],#mkdir-btn[hidden]{display:none}
+.tree{flex:1;min-height:0;overflow:auto;margin-top:6px;font-size:13px}.tree ul{list-style:none;margin:0;padding:0}.tree ul ul{padding-left:14px}.t-row{display:flex;align-items:center;border-radius:6px}.t-row:hover{background:rgba(127,127,127,.14)}.t-row.cur{background:#e7f8ef;color:#15583a}html[data-theme=dark] .t-row.cur{background:#203d30;color:#7ae4ad}.t-tog,.t-gap{width:26px;height:30px;flex:none;border:0;background:transparent;color:var(--muted);padding:0;font-size:15px;line-height:1}.t-tog:hover{color:var(--ink)}.t-name{flex:1;min-width:0;text-align:left;border:0;background:transparent;color:inherit;padding:6px 4px;overflow-wrap:anywhere}.t-row:not(.cur) .t-name{color:var(--ink)}.t-wait{color:var(--muted);padding:4px 30px;font-size:12px}
 .footer .footer-inner{justify-content:flex-end;align-items:flex-end}.footer .footer-name{margin-left:auto}
 </style>
-<aside id="sidebar" class="sidebar" aria-label="사이트 탐색"><button id="sidebar-close" class="action sidebar-close" type="button" aria-label="메뉴 닫기">닫기</button><a class="sidebar-brand" href="/"><img class="sidebar-logo" src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756"></a><span class="nav-caption">WORKSPACE</span><nav><a href="/" data-page="library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>자료실</a></nav><div class="sidebar-bottom"><p class="sidebar-copyright">모든 자료의 <strong>저작권은 각 원저작자 및 권리자에게 있습니다.</strong></p></div></aside><button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="메뉴 닫기" hidden></button><div class="app-layout"><main>
+<aside id="sidebar" class="sidebar" aria-label="사이트 탐색"><button id="sidebar-close" class="action sidebar-close" type="button" aria-label="메뉴 닫기">닫기</button><a class="sidebar-brand" href="/"><img class="sidebar-logo" src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756"></a><span class="nav-caption">WORKSPACE</span><nav><a id="nav-root" href="/library" data-page="library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>자료실</a></nav><div id="tree" class="tree" role="tree" aria-label="폴더 목록"></div></aside><button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="메뉴 닫기" hidden></button><div class="app-layout"><main>
 <div class="topbar"><button id="sidebar-open" class="action nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false">메뉴</button><a class="brand" href="/" aria-label="JW Studio 첫 화면"><img class="brand-logo" src="/jw-studio-logo.png" alt="JW Studio" width="2079" height="756"></a><div class="top-controls"><span class="top-caption">JW STUDIO LIBRARY</span><button id="theme-toggle" class="action" type="button" aria-label="다크모드 전환">다크모드</button></div></div>
 <header><span class="label">YOUR FILES, IN ONE PLACE</span><h1>필요한 자료를 한곳에서.</h1><p>폴더를 둘러보고, 문서를 열고, 필요한 파일을 내려받으세요.</p></header>
 <div id="notice" class="notice" hidden>예시 자료가 표시되고 있습니다.</div>
@@ -176,10 +177,43 @@ function setLoading(active){$('library-panel').setAttribute('aria-busy',String(a
 async function load(path='',fresh=false){
  clearTimeout(searchTimer);searchController?.abort();folderController?.abort();const controller=new AbortController();folderController=controller;currentPath=path;
  const id=path?path.split('/').at(-1):'',seq=++sequence;files=[];folderFiles=[];loadingRows();setLoading(true);$('status').textContent='자료를 불러오는 중…';$('search').disabled=true;$('refresh-files').disabled=true;
- try{const r=await fetch('/api/files?'+new URLSearchParams({folder:id,path,...(fresh?{fresh:'1'}:{})}),{signal:controller.signal});const data=await r.json();if(seq!==sequence)return;if(!r.ok)throw Error(data.error);files=data.files;folderFiles=data.files;currentPath=data.breadcrumbs.at(-1).path;$('notice').hidden=!data.demo;$('search').value='';$('crumbs').replaceChildren();for(const [i,c] of data.breadcrumbs.entries()){if(i)$('crumbs').append(' / ');$('crumbs').append(button(c.name,()=>navigate(c.path)))}render()}
+ try{const r=await fetch('/api/files?'+new URLSearchParams({folder:id,path,...(fresh?{fresh:'1'}:{})}),{signal:controller.signal});const data=await r.json();if(seq!==sequence)return;if(!r.ok)throw Error(data.error);files=data.files;folderFiles=data.files;currentPath=data.breadcrumbs.at(-1).path;$('notice').hidden=!data.demo;$('search').value='';$('crumbs').replaceChildren();for(const [i,c] of data.breadcrumbs.entries()){if(i)$('crumbs').append(' / ');$('crumbs').append(button(c.name,()=>navigate(c.path)))}render();folderCache.set(currentPath,data.files);syncTree()}
  catch(e){if(seq===sequence&&e.name!=='AbortError'){$('rows').replaceChildren();$('status').textContent=e.message}}
  finally{if(seq===sequence){setLoading(false);$('search').disabled=false;$('refresh-files').disabled=false}}
 }
+const folderCache=new Map(),expanded=new Set(),treeBusy=new Set();
+async function treeChildren(path){
+ if(folderCache.has(path))return;
+ try{const id=path?path.split('/').at(-1):'';const r=await fetch('/api/files?'+new URLSearchParams({folder:id,path}));const d=await r.json();if(r.ok)folderCache.set(path,d.files)}catch{}
+}
+function renderTree(){
+ const build=path=>{
+  const ul=document.createElement('ul');ul.setAttribute('role','group');
+  const kids=(folderCache.get(path)||[]).filter(f=>f.mimeType===folderType).sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true,sensitivity:'base'}));
+  for(const f of kids){
+   const li=document.createElement('li'),row=document.createElement('div'),open=expanded.has(f.path),loaded=folderCache.has(f.path);
+   row.className='t-row'+(f.path===currentPath?' cur':'');li.setAttribute('role','treeitem');li.setAttribute('aria-expanded',String(open));
+   const hasKids=!loaded||folderCache.get(f.path).some(x=>x.mimeType===folderType);
+   if(hasKids){const t=document.createElement('button');t.type='button';t.className='t-tog';t.textContent=open?'−':'+';t.setAttribute('aria-label',f.name+(open?' 접기':' 펼치기'));t.onclick=async()=>{if(expanded.has(f.path))expanded.delete(f.path);else{expanded.add(f.path);await treeChildren(f.path)}renderTree()};row.append(t)}
+   else{const g=document.createElement('span');g.className='t-gap';row.append(g)}
+   const n=document.createElement('button');n.type='button';n.className='t-name';n.textContent=f.name;n.title=f.name;
+   n.onclick=()=>{expanded.add(f.path);navigate(f.path);if($('sidebar').classList.contains('open'))$('sidebar-close').click()};
+   row.append(n);li.append(row);
+   if(open){if(loaded)li.append(build(f.path));else{const w=document.createElement('div');w.className='t-wait';w.textContent='불러오는 중…';li.append(w)}}
+   ul.append(li);
+  }
+  return ul;
+ };
+ $('tree').replaceChildren(build(''));
+}
+let syncing=0;
+async function syncTree(){
+ const my=++syncing,parts=currentPath?currentPath.split('/'):[];
+ const chain=[''];for(let i=1;i<=parts.length;i++)chain.push(parts.slice(0,i).join('/'));
+ for(const p of chain){if(p)expanded.add(p);await treeChildren(p);if(my!==syncing)return}
+ renderTree();
+}
+$('nav-root').onclick=e=>{e.preventDefault();navigate('');if($('sidebar').classList.contains('open'))$('sidebar-close').click()};
 $('refresh-files').onclick=()=>load(currentPath,true);
 async function searchAll(){
  const query=$('search').value.trim();searchController?.abort();
