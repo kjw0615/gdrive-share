@@ -102,13 +102,23 @@ async function saveFolder(){
     for(const f of t.files){
       if(ctl.signal.aborted)throw new DOMException('cancel','AbortError');
       setMsg('저장 중 '+(done+fail.length+1)+' / '+t.files.length+' · '+f.rel);
+      const label='저장 중 '+(done+fail.length+1)+' / '+t.files.length+' · '+f.rel;
       try{
         const parts=f.rel.split('/'),name=clean(parts.pop());
         const dir=await dirOf(parts);
-        const res=await fetch(api+'/file?'+sq+'&id='+encodeURIComponent(f.id)+'&path='+encodeURIComponent(f.path),{signal:ctl.signal});
-        if(!res.ok||!res.body)throw Error('download');
-        const w=await (await dir.getFileHandle(name,{create:true})).createWritable();
-        await res.body.pipeTo(w,{signal:ctl.signal});
+        for(let attempt=1;;attempt++){
+          try{
+            const res=await fetch(api+'/file?'+sq+'&id='+encodeURIComponent(f.id)+'&path='+encodeURIComponent(f.path),{signal:ctl.signal});
+            if(!res.ok||!res.body)throw Error('download');
+            const w=await (await dir.getFileHandle(name,{create:true})).createWritable();
+            await res.body.pipeTo(w,{signal:ctl.signal});
+            break;
+          }catch(e){
+            if(e.name==='AbortError'||attempt>=3)throw e;
+            setMsg(label+' · 실패해서 다시 시도합니다 ('+(attempt+1)+'/3)');
+            await new Promise(r=>setTimeout(r,1000*attempt));
+          }
+        }
         done++;
       }catch(e){if(e.name==='AbortError')throw e;fail.push(f.rel)}
     }
